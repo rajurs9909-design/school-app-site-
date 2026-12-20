@@ -164,7 +164,14 @@ async function tabAdd() {
       <div><label>Class</label><select id="c">${opts(cl || [], (c) => `Class ${clsName(c)}`)}</select></div>
       <div><label>Roll number (optional)</label><input id="ro" inputmode="numeric"></div>
       <div><label>Guardian name (optional)</label><input id="g"></div></div>
-    <button id="sub">Create account</button><p id="msg" class="err"></p></div>`;
+    <button id="sub">Create account</button><p id="msg" class="err"></p></div>
+  <div class="card form"><b>Add many students at once</b>
+    <small>Write one name per line. A number at the start (like 1. Name) becomes the roll number. School IDs and passwords are made automatically.</small>
+    <div><label>Class</label><select id="bc">${opts(cl || [], (c) => `Class ${clsName(c)}`)}</select></div>
+    <div><label>Language</label><select id="bl"><option value="te">Telugu</option><option value="en">English</option><option value="ur">Urdu</option></select></div>
+    <div><label>Names</label><textarea id="bn" rows="8" placeholder="1. Name one&#10;2. Name two&#10;3. Name three"></textarea></div>
+    <button id="bgo">Create all accounts</button><p id="bmsg" class="err"></p><div id="bout" class="form"></div></div>`;
+  bulkInit();
   $("r").onchange = () => ($("sf").style.display = $("r").value === "student" ? "flex" : "none");
   $("sub").onclick = async () => {
     const role = $("r").value;
@@ -653,6 +660,76 @@ function olyRun(ex, r, qs) {
     if ($("otm")) $("otm").textContent = fmt(s);
     if (s === 0 && !sending && Date.now() - lastTry > 10000) { lastTry = Date.now(); submit(true); }
   }, 1000);
+}
+
+/* ---------- Add many students (headmaster) ---------- */
+function bulkInit() {
+  const bm = (t, bad) => { const m = $("bmsg"); if (m) { m.className = bad ? "err" : "ok"; m.textContent = t; } };
+  const pwGen = () => {
+    const L = "abcdefghjkmnpqrstuvwxyz", D = "23456789";
+    const r = new Uint32Array(10); crypto.getRandomValues(r);
+    return Array.from(r, (n, i) => (i < 6 ? L[n % L.length] : D[n % D.length])).join("");
+  };
+  const parseNames = (t) => t.replace(/\r/g, "").split("\n").map((l) => l.trim()).filter(Boolean).map((l, i) => {
+    const m = l.match(/^(\d{1,4})\s*[\).:\-]?\s*(.+)$/);
+    return m ? { roll: Number(m[1]), name: m[2].trim() } : { roll: i + 1, name: l };
+  });
+  $("bgo").onclick = async () => {
+    const list = parseNames($("bn").value);
+    if (!list.length) return bm("Please write the names first", true);
+    if (list.length > 200) return bm("Please add at most 200 students at a time", true);
+    const cid = Number($("bc").value);
+    if (!cid) return bm("Create a class first", true);
+    const label = $("bc").options[$("bc").selectedIndex].text;
+    if (!confirm("Create " + list.length + " student accounts in " + label + "?")) return;
+    $("bgo").disabled = true; $("bout").innerHTML = ""; bm("Checking existing IDs...");
+    const prefix = "ST-";
+    const ex = await sb.from("profiles").select("school_id").like("school_id", prefix + "%").limit(5000);
+    if (ex.error) { $("bgo").disabled = false; return bm(ex.error.message, true); }
+    let max = 0;
+    (ex.data || []).forEach((x) => { const m = String(x.school_id).match(/(\d+)$/); if (m) max = Math.max(max, Number(m[1])); });
+    const jobs = list.map((s, i) => ({ roll: s.roll, name: s.name, school_id: prefix + String(max + 1 + i).padStart(4, "0"), password: pwGen(), ok: null, err: "" }));
+    const { data: { session } } = await sb.auth.getSession();
+    let next = 0, doneN = 0;
+    const run = async () => {
+      while (next < jobs.length) {
+        const j = jobs[next++];
+        try {
+          const r = await fetch(`${SUPABASE_URL}/functions/v1/${CREATE_FUNCTION}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", apikey: PUBLISHABLE_KEY, Authorization: "Bearer " + session.access_token },
+            body: JSON.stringify({ role: "student", school_id: j.school_id, full_name: j.name, password: j.password, language: $("bl").value, class_id: cid, roll_no: j.roll, guardian_name: null }),
+          });
+          const d = await r.json().catch(() => ({}));
+          j.ok = r.ok; if (!r.ok) j.err = d.error || "Failed";
+        } catch (e) { j.ok = false; j.err = "Network problem"; }
+        doneN++; bm("Creating... " + doneN + " / " + jobs.length);
+      }
+    };
+    await Promise.all([run(), run(), run()]);
+    const good = jobs.filter((j) => j.ok), bad = jobs.filter((j) => !j.ok);
+    bm(good.length + " created" + (bad.length ? ", " + bad.length + " failed" : "") + ". Save this list now. Passwords cannot be shown again.", bad.length > 0);
+    $("bout").innerHTML = (good.length ? `<div class="card"><b>${esc(label)}</b>${good.map((j) => `<div class="kv"><span><b>${esc(j.roll)}. ${esc(j.name)}</b><br><small>${esc(j.school_id)}</small></span><span class="pill">${esc(j.password)}</span></div>`).join("")}</div>
+      <button id="bcp">Copy list</button><button class="ghost" id="bcsv">Download CSV</button>` : "")
+      + (bad.length ? `<div class="card"><b>Failed (add these again)</b>${bad.map((j) => `<div class="kv"><span><b>${esc(j.roll)}. ${esc(j.name)}</b><br><small class="err">${esc(j.err)}</small></span></div>`).join("")}</div>` : "");
+    if (good.length) {
+      const rows = good.map((j) => [j.roll, j.name, j.school_id, j.password]);
+      $("bcp").onclick = () => {
+        const text = label + "\n" + rows.map((r) => r.join("\t")).join("\n");
+        (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(() => bm("Copied")).catch(() => bm("Could not copy. Please take a screenshot instead.", true));
+      };
+      $("bcsv").onclick = () => {
+        try {
+          const csv = "\ufeffRoll,Name,School ID,Password\n" + rows.map((r) => r.map((v) => '"' + String(v).replace(/"/g, '""') + '"').join(",")).join("\n");
+          const a = document.createElement("a");
+          a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+          a.download = "students.csv"; document.body.appendChild(a); a.click(); a.remove();
+        } catch (e) { bm("Could not download. Use Copy list instead.", true); }
+      };
+    }
+    if (!bad.length) $("bn").value = "";
+    $("bgo").disabled = false;
+  };
 }
 
 if ("serviceWorker" in navigator) window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
