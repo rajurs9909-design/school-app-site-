@@ -16,7 +16,7 @@
 body{font-family:system-ui,"Noto Sans Telugu","Noto Naskh Arabic",sans-serif;background:#F2F6FC;color:#12243A;min-height:100vh}
 #app{max-width:420px;margin:0 auto;min-height:100vh;background:#F2F6FC;display:flex;flex-direction:column}
 .top{background:linear-gradient(160deg,#1565C0,#0D47A1);color:#fff;text-align:center;padding:36px 20px 40px;border-radius:0 0 28px 28px}
-.logo{width:84px;height:84px;margin:0 auto 14px;border:3px dashed #fff;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:12px}
+.logo{width:128px;height:128px;margin:0 auto 14px;display:block;border-radius:50%;object-fit:contain}
 h1{font-size:22px}.top p{opacity:.9;margin-top:4px}
 .box{padding:20px;display:flex;flex-direction:column;gap:12px}
 label{font-weight:700;font-size:14px;display:block;margin-bottom:4px}
@@ -67,7 +67,7 @@ function msg(text, bad) { const m = $("msg"); if (m) { m.className = bad ? "err"
 
 /* ---------- Login ---------- */
 function loginView(message) {
-  app.innerHTML = `<div class="top"><div class="logo">Logo</div><h1>ZPHS Girls Shadnagar</h1><p>Shadnagar, Telangana</p></div>
+  app.innerHTML = `<div class="top"><img class="logo" src="logo.png" alt="ZPHS Girls Shadnagar"><h1>ZPHS Girls Shadnagar</h1><p>Shadnagar, Telangana</p></div>
   <div class="box"><div><label for="sid">School ID</label><input id="sid" autocapitalize="characters" autocomplete="username"></div>
   <div><label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password"></div>
   <button id="go">Login</button><p class="err" id="err">${esc(message || "")}</p></div>`;
@@ -102,7 +102,7 @@ async function homeView() {
   basicView(p);
 }
 function basicView(p) {
-  app.innerHTML = `<div class="top"><div class="logo">Logo</div><h1>${esc(p.full_name)}</h1><p>${esc(ROLE[p.role])} &middot; ${esc(p.school_id)}</p></div>
+  app.innerHTML = `<div class="top"><img class="logo" src="logo.png" alt="ZPHS Girls Shadnagar"><h1>${esc(p.full_name)}</h1><p>${esc(ROLE[p.role])} &middot; ${esc(p.school_id)}</p></div>
   <div class="box"><div class="card"><b>Login works.</b><p><small>Your ${esc(ROLE[p.role].toLowerCase())} dashboard is coming in the next version.</small></p></div>
   <button class="ghost" id="out">Log out</button></div>`;
   $("out").onclick = logout;
@@ -136,7 +136,8 @@ async function tabHome() {
     <div class="card stat"><b>${n("teacher")}</b><small>Teachers</small></div>
     <div class="card stat"><b>${(ann.data || []).length}</b><small>Notices to approve</small></div>
     <div class="card stat"><b>${(pr.data || []).length}</b><small>All accounts</small></div></div>
-  <div class="card"><small>Use <b>Add</b> to create teacher and student accounts, <b>Assign</b> to give each teacher their classes and subjects, and <b>Notices</b> to post or approve announcements.</small></div>`;
+  <div class="card"><small>Use <b>Add</b> to create teacher and student accounts, <b>Assign</b> to give each teacher their classes and subjects, and <b>Notices</b> to post or approve announcements.</small></div>${pwCard()}`;
+  pwInit();
 }
 
 async function tabPeople() {
@@ -145,11 +146,34 @@ async function tabPeople() {
     sb.from("students").select("profile_id,roll_no,classes(grade,section)"),
   ]);
   const m = {}; (st.data || []).forEach((s) => (m[s.profile_id] = s));
-  const rows = (pr.data || []).map((p) => {
+  const list = pr.data || [];
+  const rows = list.map((p) => {
     const s = m[p.id];
-    return `<div class="kv"><span><b>${esc(p.full_name)}</b><br><small>${esc(p.school_id)} &middot; ${esc(ROLE[p.role])}${s ? ` &middot; Class ${esc(clsName(s.classes))}` : ""}</small></span><span class="pill">${p.is_active ? "Active" : "Off"}</span></div>`;
+    const acts = p.role === "headmaster" ? "" : `<span style="display:flex;flex-direction:column;gap:6px"><button class="sm ghost" data-rp="${esc(p.id)}">Reset password</button>${p.role === "student" ? `<button class="sm red" data-ds="${esc(p.id)}">Delete</button>` : ""}</span>`;
+    return `<div class="kv"><span><b>${esc(p.full_name)}</b><br><small>${esc(p.school_id)} &middot; ${esc(ROLE[p.role])}${s ? ` &middot; Class ${esc(clsName(s.classes))}` : ""}${p.is_active ? "" : " &middot; Off"}</small></span>${acts}</div>`;
   }).join("");
-  $("pane").innerHTML = `<div class="card">${rows || "No people yet"}</div>`;
+  $("pane").innerHTML = `<p id="msg" class="err" style="margin:0"></p><div id="pwbox"></div><div class="card">${rows || "No people yet"}</div>`;
+  const find = (id) => list.find((p) => p.id === id);
+  document.querySelectorAll("[data-rp]").forEach((b) => (b.onclick = async () => {
+    const p = find(b.dataset.rp); if (!p) return;
+    if (!confirm("Set a new password for " + p.full_name + " (" + p.school_id + ")? The old password will stop working.")) return;
+    const L = "abcdefghjkmnpqrstuvwxyz", D = "23456789";
+    const r = new Uint32Array(10); crypto.getRandomValues(r);
+    const pw = Array.from(r, (n, i) => (i < 6 ? L[n % L.length] : D[n % D.length])).join("");
+    const { error } = await sb.rpc("hm_reset_password", { p_user: p.id, p_password: pw });
+    if (error) return msg(error.message, true);
+    msg("");
+    $("pwbox").innerHTML = `<div class="card form"><b>New password</b><span>${esc(p.full_name)} &middot; ${esc(p.school_id)}</span><span class="pill" style="font-size:18px;align-self:flex-start">${esc(pw)}</span><small>Write it down now. It cannot be shown again.</small><button class="sm" id="pwc">Copy</button></div>`;
+    $("pwc").onclick = () => { (navigator.clipboard ? navigator.clipboard.writeText(p.school_id + " " + pw) : Promise.reject()).then(() => msg("Copied")).catch(() => msg("Could not copy. Please write it down.", true)); };
+    window.scrollTo(0, 0);
+  }));
+  document.querySelectorAll("[data-ds]").forEach((b) => (b.onclick = async () => {
+    const p = find(b.dataset.ds); if (!p) return;
+    if (!confirm('Delete student "' + p.full_name + '" (' + p.school_id + ') with all their attendance and marks? This cannot be undone.')) return;
+    const { error } = await sb.rpc("hm_delete_student", { p_user: p.id });
+    if (error) return msg(error.message, true);
+    tabPeople();
+  }));
 }
 
 async function tabAdd() {
@@ -271,8 +295,9 @@ async function tshow(t) {
 async function tHome() {
   const { data: st } = await sb.from("students").select("class_id");
   const cnt = {}; (st || []).forEach((s) => (cnt[s.class_id] = (cnt[s.class_id] || 0) + 1));
-  $("pane").innerHTML = MYA.length ? `<div class="card"><b>My classes and subjects</b>${MYA.map((a) => `<div class="kv"><span><b>Class ${esc(clsName(a.classes))}</b><br><small>${esc(a.subjects && a.subjects.name)}</small></span><span class="pill">${cnt[a.class_id] || 0} students</span></div>`).join("")}</div>
-  <div class="card"><small>Use <b>Attendance</b> every day, <b>Marks</b> to create tests and enter marks, and <b>Notices</b> to send a notice to your class (the Headmaster approves it first).</small></div>` : noClass;
+  $("pane").innerHTML = (MYA.length ? `<div class="card"><b>My classes and subjects</b>${MYA.map((a) => `<div class="kv"><span><b>Class ${esc(clsName(a.classes))}</b><br><small>${esc(a.subjects && a.subjects.name)}</small></span><span class="pill">${cnt[a.class_id] || 0} students</span></div>`).join("")}</div>
+  <div class="card"><small>Use <b>Attendance</b> every day, <b>Marks</b> to create tests and enter marks, and <b>Notices</b> to send a notice to your class (the Headmaster approves it first).</small></div>` : noClass) + pwCard();
+  pwInit();
 }
 
 async function tAtt() {
@@ -386,9 +411,9 @@ async function tNot() {
 
 /* ---------- Student dashboard (English, Telugu, Urdu) ---------- */
 const SL = {
-  en: { home: "Home", att: "Attendance", res: "Results", not: "Notices", hi: "Hello", cls: "Class", roll: "Roll no", pres: "Present", abs: "Absent", noatt: "No attendance recorded yet", nores: "No results yet", nonot: "No notices", out: "Log out", avg: "Average", outof: "out of", days: "days present", oly: "Olympiad", owrit: "Written", ostart: "Start exam", omin: "minutes", oans: "Answered", osub: "Submit", odone: "Submitted! Your result will show here after the teacher publishes it.", onoex: "No olympiad exams for your class yet", otries: "attempts", ocl: "Closed", omy: "My olympiad results", oback: "Back", oconf: "Submit your answers now?", onet: "No internet. Your answers are saved on this phone. Tap Submit again when the network is back.", oinst: "Read the questions carefully. The timer starts when you press Start. You can write this exam only once." },
-  te: { home: "హోమ్", att: "హాజరు", res: "ఫలితాలు", not: "ప్రకటనలు", hi: "నమస్తే", cls: "తరగతి", roll: "రోల్ నంబర్", pres: "హాజరు", abs: "గైర్హాజరు", noatt: "ఇంకా హాజరు నమోదు కాలేదు", nores: "ఇంకా ఫలితాలు లేవు", nonot: "ప్రకటనలు లేవు", out: "లాగౌట్", avg: "సగటు", outof: "లో", days: "రోజులు హాజరు", oly: "ఒలింపియాడ్", owrit: "రాశారు", ostart: "పరీక్ష ప్రారంభించు", omin: "నిమిషాలు", oans: "జవాబిచ్చినవి", osub: "సబ్మిట్", odone: "సబ్మిట్ అయింది! టీచర్ ఫలితాలు పబ్లిష్ చేశాక ఇక్కడ కనిపిస్తాయి.", onoex: "మీ తరగతికి ఇంకా ఒలింపియాడ్ పరీక్షలు లేవు", otries: "ప్రయత్నాలు", ocl: "ముగిసింది", omy: "నా ఒలింపియాడ్ ఫలితాలు", oback: "వెనక్కి", oconf: "ఇప్పుడు జవాబులను సబ్మిట్ చేయాలా?", onet: "ఇంటర్నెట్ లేదు. మీ జవాబులు ఈ ఫోన్‌లో సేవ్ అయ్యాయి. నెట్ వచ్చాక మళ్లీ సబ్మిట్ నొక్కండి.", oinst: "ప్రశ్నలను జాగ్రత్తగా చదవండి. Start నొక్కగానే టైమర్ మొదలవుతుంది. ఈ పరీక్ష ఒక్కసారి మాత్రమే రాయగలరు." },
-  ur: { home: "ہوم", att: "حاضری", res: "نتائج", not: "اطلاعات", hi: "السلام علیکم", cls: "جماعت", roll: "رول نمبر", pres: "حاضر", abs: "غیر حاضر", noatt: "ابھی کوئی حاضری درج نہیں", nores: "ابھی کوئی نتیجہ نہیں", nonot: "کوئی اطلاع نہیں", out: "لاگ آؤٹ", avg: "اوسط", outof: "میں سے", days: "دن حاضر", oly: "اولمپیاڈ", owrit: "مکمل", ostart: "امتحان شروع کریں", omin: "منٹ", oans: "جوابات دیے", osub: "جمع کریں", odone: "جمع ہو گیا! ٹیچر کے نتیجہ شائع کرنے کے بعد یہاں نظر آئے گا۔", onoex: "آپ کی جماعت کے لیے ابھی کوئی اولمپیاڈ امتحان نہیں", otries: "کوششیں", ocl: "بند", omy: "میرے اولمپیاڈ نتائج", oback: "واپس", oconf: "کیا ابھی جوابات جمع کریں؟", onet: "انٹرنیٹ نہیں ہے۔ آپ کے جوابات اس فون میں محفوظ ہیں۔ نیٹ آنے پر دوبارہ جمع کریں دبائیں۔", oinst: "سوالات غور سے پڑھیں۔ Start دبانے پر ٹائمر شروع ہو گا۔ یہ امتحان صرف ایک بار لکھا جا سکتا ہے۔" },
+  en: { home: "Home", att: "Attendance", res: "Results", not: "Notices", hi: "Hello", cls: "Class", roll: "Roll no", pres: "Present", abs: "Absent", noatt: "No attendance recorded yet", nores: "No results yet", nonot: "No notices", out: "Log out", avg: "Average", outof: "out of", days: "days present", cpw: "Change password", opw: "Current password", npw: "New password (at least 10 characters)", rpw: "Repeat new password", spw: "Save new password", pwshort: "The new password must have at least 10 characters", pwdiff: "The two new passwords do not match", pwsame: "The new password must be different", pwbad: "Current password is wrong", pwok: "Password changed. Use the new password next time.", pwnet: "Network problem. Please try again.", oly: "Olympiad", owrit: "Written", ostart: "Start exam", omin: "minutes", oans: "Answered", osub: "Submit", odone: "Submitted! Your result will show here after the teacher publishes it.", onoex: "No olympiad exams for your class yet", otries: "attempts", ocl: "Closed", omy: "My olympiad results", oback: "Back", oconf: "Submit your answers now?", onet: "No internet. Your answers are saved on this phone. Tap Submit again when the network is back.", oinst: "Read the questions carefully. The timer starts when you press Start. You can write this exam only once." },
+  te: { home: "హోమ్", att: "హాజరు", res: "ఫలితాలు", not: "ప్రకటనలు", hi: "నమస్తే", cls: "తరగతి", roll: "రోల్ నంబర్", pres: "హాజరు", abs: "గైర్హాజరు", noatt: "ఇంకా హాజరు నమోదు కాలేదు", nores: "ఇంకా ఫలితాలు లేవు", nonot: "ప్రకటనలు లేవు", out: "లాగౌట్", avg: "సగటు", outof: "లో", days: "రోజులు హాజరు", cpw: "పాస్‌వర్డ్ మార్చండి", opw: "ప్రస్తుత పాస్‌వర్డ్", npw: "కొత్త పాస్‌వర్డ్ (కనీసం 10 అక్షరాలు)", rpw: "కొత్త పాస్‌వర్డ్ మళ్లీ రాయండి", spw: "కొత్త పాస్‌వర్డ్ సేవ్ చేయి", pwshort: "కొత్త పాస్‌వర్డ్ కనీసం 10 అక్షరాలు ఉండాలి", pwdiff: "రెండు కొత్త పాస్‌వర్డ్‌లు ఒకేలా లేవు", pwsame: "కొత్త పాస్‌వర్డ్ పాతదానికి భిన్నంగా ఉండాలి", pwbad: "ప్రస్తుత పాస్‌వర్డ్ తప్పు", pwok: "పాస్‌వర్డ్ మారింది. ఇకపై కొత్త పాస్‌వర్డ్ వాడండి.", pwnet: "ఇంటర్నెట్ సమస్య. మళ్లీ ప్రయత్నించండి.", oly: "ఒలింపియాడ్", owrit: "రాశారు", ostart: "పరీక్ష ప్రారంభించు", omin: "నిమిషాలు", oans: "జవాబిచ్చినవి", osub: "సబ్మిట్", odone: "సబ్మిట్ అయింది! టీచర్ ఫలితాలు పబ్లిష్ చేశాక ఇక్కడ కనిపిస్తాయి.", onoex: "మీ తరగతికి ఇంకా ఒలింపియాడ్ పరీక్షలు లేవు", otries: "ప్రయత్నాలు", ocl: "ముగిసింది", omy: "నా ఒలింపియాడ్ ఫలితాలు", oback: "వెనక్కి", oconf: "ఇప్పుడు జవాబులను సబ్మిట్ చేయాలా?", onet: "ఇంటర్నెట్ లేదు. మీ జవాబులు ఈ ఫోన్‌లో సేవ్ అయ్యాయి. నెట్ వచ్చాక మళ్లీ సబ్మిట్ నొక్కండి.", oinst: "ప్రశ్నలను జాగ్రత్తగా చదవండి. Start నొక్కగానే టైమర్ మొదలవుతుంది. ఈ పరీక్ష ఒక్కసారి మాత్రమే రాయగలరు." },
+  ur: { home: "ہوم", att: "حاضری", res: "نتائج", not: "اطلاعات", hi: "السلام علیکم", cls: "جماعت", roll: "رول نمبر", pres: "حاضر", abs: "غیر حاضر", noatt: "ابھی کوئی حاضری درج نہیں", nores: "ابھی کوئی نتیجہ نہیں", nonot: "کوئی اطلاع نہیں", out: "لاگ آؤٹ", avg: "اوسط", outof: "میں سے", days: "دن حاضر", cpw: "پاس ورڈ تبدیل کریں", opw: "موجودہ پاس ورڈ", npw: "نیا پاس ورڈ (کم از کم 10 حروف)", rpw: "نیا پاس ورڈ دوبارہ لکھیں", spw: "نیا پاس ورڈ محفوظ کریں", pwshort: "نئے پاس ورڈ میں کم از کم 10 حروف ہونے چاہئیں", pwdiff: "دونوں نئے پاس ورڈ مختلف ہیں", pwsame: "نیا پاس ورڈ پرانے سے مختلف ہونا چاہیے", pwbad: "موجودہ پاس ورڈ غلط ہے", pwok: "پاس ورڈ تبدیل ہو گیا۔ آئندہ نیا پاس ورڈ استعمال کریں۔", pwnet: "نیٹ ورک کا مسئلہ۔ دوبارہ کوشش کریں۔", oly: "اولمپیاڈ", owrit: "مکمل", ostart: "امتحان شروع کریں", omin: "منٹ", oans: "جوابات دیے", osub: "جمع کریں", odone: "جمع ہو گیا! ٹیچر کے نتیجہ شائع کرنے کے بعد یہاں نظر آئے گا۔", onoex: "آپ کی جماعت کے لیے ابھی کوئی اولمپیاڈ امتحان نہیں", otries: "کوششیں", ocl: "بند", omy: "میرے اولمپیاڈ نتائج", oback: "واپس", oconf: "کیا ابھی جوابات جمع کریں؟", onet: "انٹرنیٹ نہیں ہے۔ آپ کے جوابات اس فون میں محفوظ ہیں۔ نیٹ آنے پر دوبارہ جمع کریں دبائیں۔", oinst: "سوالات غور سے پڑھیں۔ Start دبانے پر ٹائمر شروع ہو گا۔ یہ امتحان صرف ایک بار لکھا جا سکتا ہے۔" },
 };
 let LANG = "en", SINFO = null, curS = "sh";
 const T = (k) => (SL[LANG] && SL[LANG][k]) || SL.en[k];
@@ -425,7 +450,9 @@ async function sHome() {
   $("pane").innerHTML = `<div class="card"><b style="font-size:18px">${esc(T("hi"))}, ${esc(ME.full_name)}</b><br><small>${esc(T("cls"))} ${esc(clsName(SINFO.classes))}${SINFO.roll_no ? " &middot; " + esc(T("roll")) + " " + esc(SINFO.roll_no) : ""}</small></div>
   <div class="stats"><div class="card stat"><b>${ap === null ? "-" : ap + "%"}</b><small>${esc(T("att"))}</small></div>
   <div class="card stat"><b>${av === null ? "-" : av + "%"}</b><small>${esc(T("avg"))}</small></div></div>
+  ${pwCard()}
   <button class="ghost" id="out">${esc(T("out"))}</button>`;
+  pwInit();
   $("out").onclick = logout;
 }
 async function sAtt() {
@@ -729,6 +756,40 @@ function bulkInit() {
     }
     if (!bad.length) $("bn").value = "";
     $("bgo").disabled = false;
+  };
+}
+
+/* ---------- Change my password (all roles) ---------- */
+function pwCard() {
+  const P = (k) => (ME && ME.role === "student" ? T(k) : SL.en[k]);
+  return `<div class="card form"><b>${esc(P("cpw"))}</b>
+    <div><label>${esc(P("opw"))}</label><input id="pw0" type="password" autocomplete="current-password"></div>
+    <div><label>${esc(P("npw"))}</label><input id="pw1" type="password" autocomplete="new-password"></div>
+    <div><label>${esc(P("rpw"))}</label><input id="pw2" type="password" autocomplete="new-password"></div>
+    <button id="pws">${esc(P("spw"))}</button><p id="pwm" class="err"></p></div>`;
+}
+function pwInit() {
+  const P = (k) => (ME && ME.role === "student" ? T(k) : SL.en[k]);
+  const pm = (t, bad) => { const m = $("pwm"); if (m) { m.className = bad ? "err" : "ok"; m.textContent = t; } };
+  $("pws").onclick = async () => {
+    const o = $("pw0").value, n = $("pw1").value;
+    if (n.length < 10) return pm(P("pwshort"), true);
+    if (n !== $("pw2").value) return pm(P("pwdiff"), true);
+    if (n === o) return pm(P("pwsame"), true);
+    $("pws").disabled = true; pm("...");
+    try {
+      const r = await fetch(`${SUPABASE_URL}/functions/v1/${LOGIN_FUNCTION}`, {
+        method: "POST", headers: { "Content-Type": "application/json", apikey: PUBLISHABLE_KEY },
+        body: JSON.stringify({ school_id: ME.school_id, password: o }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || !d.session) { $("pws").disabled = false; return pm(P("pwbad"), true); }
+      const { error } = await sb.auth.updateUser({ password: n });
+      if (error) { $("pws").disabled = false; return pm(error.message, true); }
+      ["pw0", "pw1", "pw2"].forEach((k) => ($(k).value = ""));
+      pm(P("pwok"));
+    } catch (e) { pm(P("pwnet"), true); }
+    $("pws").disabled = false;
   };
 }
 
