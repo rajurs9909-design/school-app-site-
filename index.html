@@ -59,7 +59,7 @@ const app = document.getElementById("app");
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const ROLE = { student: "Student", teacher: "Teacher", headmaster: "Headmaster" };
-const clsName = (c) => (c ? `${c.grade}${c.section}` : "-");
+const clsName = (c) => (c ? `${c.grade}${c.section}${c.medium ? " \u00b7 " + c.medium : ""}` : "-");
 const opts = (list, label) => list.map((x) => `<option value="${esc(x.id)}">${esc(label(x))}</option>`).join("");
 let ME = null;
 
@@ -143,7 +143,7 @@ async function tabHome() {
 async function tabPeople() {
   const [pr, st] = await Promise.all([
     sb.from("profiles").select("id,school_id,full_name,role,is_active").order("role").order("school_id"),
-    sb.from("students").select("profile_id,roll_no,classes(grade,section)"),
+    sb.from("students").select("profile_id,roll_no,classes(grade,section,medium)"),
   ]);
   const m = {}; (st.data || []).forEach((s) => (m[s.profile_id] = s));
   const list = pr.data || [];
@@ -177,7 +177,7 @@ async function tabPeople() {
 }
 
 async function tabAdd() {
-  const { data: cl } = await sb.from("classes").select("id,grade,section").order("grade").order("section");
+  const { data: cl } = await sb.from("classes").select("id,grade,section,medium").order("grade").order("section");
   $("pane").innerHTML = `<div class="card form">
     <div><label>Role</label><select id="r"><option value="student">Student</option><option value="teacher">Teacher</option></select></div>
     <div><label>School ID (letters, numbers, dashes)</label><input id="i" autocapitalize="characters" placeholder="e.g. ST-0001 or TCH-001"></div>
@@ -221,9 +221,9 @@ async function tabAdd() {
 async function tabAssign() {
   const [t, c, s, a] = await Promise.all([
     sb.from("profiles").select("id,full_name,school_id").eq("role", "teacher").order("school_id"),
-    sb.from("classes").select("id,grade,section").order("grade").order("section"),
+    sb.from("classes").select("id,grade,section,medium").order("grade").order("section"),
     sb.from("subjects").select("id,name").order("name"),
-    sb.from("teacher_assignments").select("id,teacher_id,classes(grade,section),subjects(name)"),
+    sb.from("teacher_assignments").select("id,teacher_id,classes(grade,section,medium),subjects(name)"),
   ]);
   const tn = {}; (t.data || []).forEach((x) => (tn[x.id] = x.full_name));
   const list = (a.data || []).map((x) => `<div class="kv"><span><b>${esc(tn[x.teacher_id] || "Teacher")}</b><br><small>Class ${esc(clsName(x.classes))} &middot; ${esc(x.subjects && x.subjects.name)}</small></span><button class="sm red" data-d="${esc(x.id)}">Remove</button></div>`).join("");
@@ -243,8 +243,8 @@ async function tabAssign() {
 
 async function tabNotices() {
   const [n, c] = await Promise.all([
-    sb.from("announcements").select("id,title,body,audience,status,created_at,classes(grade,section)").order("created_at", { ascending: false }).limit(30),
-    sb.from("classes").select("id,grade,section").order("grade").order("section"),
+    sb.from("announcements").select("id,title,body,audience,status,created_at,classes(grade,section,medium)").order("created_at", { ascending: false }).limit(30),
+    sb.from("classes").select("id,grade,section,medium").order("grade").order("section"),
   ]);
   const rows = (n.data || []).map((x) => `<div class="kv" style="align-items:flex-start"><span><b>${esc(x.title)}</b><br><small>${esc(x.body || "")}</small><br><span class="pill">${esc(x.status)}</span> <small>${esc(x.audience)}${x.classes ? " &middot; Class " + esc(clsName(x.classes)) : ""}</small></span>
     <span style="display:flex;flex-direction:column;gap:6px">${x.status === "pending" ? `<button class="sm" data-a="${esc(x.id)}">Approve</button>` : ""}<button class="sm red" data-x="${esc(x.id)}">Delete</button></span></div>`).join("");
@@ -270,7 +270,7 @@ const TT = [["thome", "🏠", "Home"], ["tatt", "✅", "Attendance"], ["tmarks",
 let MYA = [];
 const today = () => new Date().toLocaleDateString("en-CA");
 const noClass = `<div class="card"><small>The Headmaster has not given you a class and subject yet.</small></div>`;
-const myClasses = () => { const m = new Map(); MYA.forEach((a) => m.set(a.class_id, a.classes)); return [...m].map(([id, c]) => ({ id, grade: c.grade, section: c.section })); };
+const myClasses = () => { const m = new Map(); MYA.forEach((a) => m.set(a.class_id, a.classes)); return [...m].map(([id, c]) => ({ id, grade: c.grade, section: c.section, medium: c.medium })); };
 const studentsOf = (cid) => sb.from("students").select("profile_id,roll_no,profiles(full_name,school_id)").eq("class_id", cid).order("roll_no");
 const who = (x) => `<b>${esc(x.profiles && x.profiles.full_name)}</b><br><small>${esc(x.profiles && x.profiles.school_id)}${x.roll_no ? " &middot; Roll " + esc(x.roll_no) : ""}</small>`;
 
@@ -286,7 +286,7 @@ async function tshow(t) {
   document.querySelectorAll(".nav button").forEach((b) => b.classList.toggle("on", b.dataset.t === t));
   $("pane").innerHTML = "<p class='mute'>Loading...</p>";
   try {
-    const { data } = await sb.from("teacher_assignments").select("id,class_id,subject_id,classes(grade,section),subjects(name)").eq("teacher_id", ME.id);
+    const { data } = await sb.from("teacher_assignments").select("id,class_id,subject_id,classes(grade,section,medium),subjects(name)").eq("teacher_id", ME.id);
     MYA = data || [];
     await { thome: tHome, tatt: tAtt, tmarks: tMarks, toly: tOly, tnot: tNot }[t]();
   } catch (e) { $("pane").innerHTML = `<p class="err">Something went wrong: ${esc(e.message || e)}</p>`; }
@@ -395,7 +395,7 @@ async function tMarks() {
 async function tNot() {
   const cl = myClasses();
   if (!cl.length) return ($("pane").innerHTML = noClass);
-  const { data: mine } = await sb.from("announcements").select("id,title,status,classes(grade,section)").eq("created_by", ME.id).order("created_at", { ascending: false }).limit(20);
+  const { data: mine } = await sb.from("announcements").select("id,title,status,classes(grade,section,medium)").eq("created_by", ME.id).order("created_at", { ascending: false }).limit(20);
   $("pane").innerHTML = `<div class="card form"><b>Notice for my class</b><small>The Headmaster must approve it before students see it.</small>
     <div><label>Class</label><select id="nc">${opts(cl, (x) => `Class ${clsName(x)}`)}</select></div>
     <div><label>Title</label><input id="nt"></div><div><label>Message</label><textarea id="nb" rows="3"></textarea></div>
@@ -421,7 +421,7 @@ const STABS = [["sh", "🏠", "home"], ["sa", "✅", "att"], ["sr", "📊", "res
 
 async function stuShell(tab) {
   if (!SINFO) {
-    const { data } = await sb.from("students").select("roll_no,classes(grade,section)").eq("profile_id", ME.id).maybeSingle();
+    const { data } = await sb.from("students").select("roll_no,classes(grade,section,medium)").eq("profile_id", ME.id).maybeSingle();
     SINFO = data || {};
     let saved = null; try { saved = localStorage.getItem("lang"); } catch (e) {}
     LANG = saved || ME.language || "en";
@@ -468,7 +468,7 @@ async function sRes() {
   $("pane").innerHTML = rs.length ? `<div class="card">${rs.map((x) => `<div class="kv"><span><b>${esc(x.exams.title)}</b><br><small>${esc(x.exams.subjects && x.exams.subjects.name)} &middot; ${esc(x.exams.exam_date || "")}</small></span><span class="pill">${esc(x.marks)} / ${esc(x.exams.max_marks)}</span></div>`).join("")}</div>` : `<div class="card"><small>${esc(T("nores"))}</small></div>`;
 }
 async function sNot() {
-  const { data } = await sb.from("announcements").select("title,body,created_at,classes(grade,section)").order("created_at", { ascending: false }).limit(30);
+  const { data } = await sb.from("announcements").select("title,body,created_at,classes(grade,section,medium)").order("created_at", { ascending: false }).limit(30);
   const n = data || [];
   $("pane").innerHTML = n.length ? n.map((x) => `<div class="card"><b>${esc(x.title)}</b><br><small>${esc(x.body || "")}</small><br><small>${esc(String(x.created_at).slice(0, 10))}${x.classes ? " &middot; " + esc(T("cls")) + " " + esc(clsName(x.classes)) : ""}</small></div>`).join("") : `<div class="card"><small>${esc(T("nonot"))}</small></div>`;
 }
@@ -476,7 +476,7 @@ async function sNot() {
 /* ---------- Olympiad: teacher / headmaster ---------- */
 const OSTAT = { draft: "Draft", open: "Open", closed: "Closed" };
 async function tabOly() {
-  const { data: cl } = await sb.from("classes").select("id,grade,section").order("grade").order("section");
+  const { data: cl } = await sb.from("classes").select("id,grade,section,medium").order("grade").order("section");
   await oMgr(cl || []);
 }
 const tOly = () => oMgr(myClasses());
@@ -503,7 +503,7 @@ function parseQs(text) {
 
 async function oMgr(classes) {
   if (!classes.length) return ($("pane").innerHTML = noClass);
-  const { data: ex, error } = await sb.from("olympiad_exams").select("id,title,duration_min,status,results_published,classes(grade,section)").order("created_at", { ascending: false });
+  const { data: ex, error } = await sb.from("olympiad_exams").select("id,title,duration_min,status,results_published,classes(grade,section,medium)").order("created_at", { ascending: false });
   if (error) throw error;
   $("pane").innerHTML = `<div class="card form"><b>New olympiad exam</b>
     <div><label>Title</label><input id="ot"></div>
@@ -525,7 +525,7 @@ async function oMgr(classes) {
 async function oDetail(classes, id) {
   $("pane").innerHTML = "<p class='mute'>Loading...</p>";
   const [er, qr, ar] = await Promise.all([
-    sb.from("olympiad_exams").select("id,title,duration_min,status,results_published,classes(grade,section)").eq("id", id).single(),
+    sb.from("olympiad_exams").select("id,title,duration_min,status,results_published,classes(grade,section,medium)").eq("id", id).single(),
     sb.from("olympiad_questions").select("id,position,question,opt_a,opt_b,opt_c,opt_d,marks,olympiad_keys(correct)").eq("exam_id", id).order("position").order("id"),
     sb.from("olympiad_attempts").select("student_id,score,total,profiles(full_name,school_id)").eq("exam_id", id).not("submitted_at", "is", null),
   ]);
@@ -701,6 +701,8 @@ function bulkInit() {
     const m = l.match(/^(\d{1,4})\s*[\).:\-]?\s*(.+)$/);
     return m ? { roll: Number(m[1]), name: m[2].trim() } : { roll: i + 1, name: l };
   });
+  const setLang = () => { const t = $("bc").options[$("bc").selectedIndex] ? $("bc").options[$("bc").selectedIndex].text : ""; $("bl").value = /Urdu/.test(t) ? "ur" : /English/.test(t) ? "en" : "te"; };
+  $("bc").onchange = setLang; setLang();
   $("bgo").onclick = async () => {
     const list = parseNames($("bn").value);
     if (!list.length) return bm("Please write the names first", true);
