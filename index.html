@@ -39,9 +39,10 @@ small,.mute{color:#5F7186}
 .nav button.on{color:#1565C0}.nav i{font-style:normal;font-size:20px}
 .stats{display:grid;grid-template-columns:1fr 1fr;gap:10px}.stat{text-align:center}.stat b{display:block;font-size:26px;color:#1565C0}
 .form{display:flex;flex-direction:column;gap:10px}
+.pwrap{position:relative}.pwrap input{padding-inline-end:52px}.eye{position:absolute;inset-inline-end:6px;top:50%;transform:translateY(-50%);width:42px;height:42px;padding:0;background:none;color:#5F7186;font-size:22px;line-height:1;border-radius:10px}
 .opt{display:block;width:100%;text-align:start;background:#fff;color:inherit;border:1.5px solid #DCE6F2;font-weight:500;margin-top:8px}.opt.sel{background:#E3F0FD;border-color:#1565C0;color:#1565C0;font-weight:700}
 .hd .lg{position:absolute;inset-inline-end:14px;top:14px;display:flex;gap:6px}.hd .lg button{position:static;padding:5px 10px;font-size:12px;border-radius:10px;background:rgba(255,255,255,.18)}.hd .lg button.on{background:#fff;color:#1565C0}
-@media (prefers-color-scheme:dark){body,#app{background:#0C1524;color:#E8F0FA}input,select,textarea,.card,.nav{background:#14233A;color:#E8F0FA;border-color:#243A5C}.kv{border-color:#243A5C}button.ghost{background:#14233A;color:#9CC7FF;border-color:#9CC7FF}small,.mute,.nav button{color:#93A6BD}.nav button.on{color:#9CC7FF}.pill{background:#1A2F52;color:#9CC7FF}.stat b{color:#9CC7FF}.ok{color:#7FE0A5}.opt{background:#14233A;border-color:#243A5C;color:#E8F0FA}.opt.sel{background:#1A2F52;border-color:#9CC7FF;color:#9CC7FF}}
+@media (prefers-color-scheme:dark){body,#app{background:#0C1524;color:#E8F0FA}input,select,textarea,.card,.nav{background:#14233A;color:#E8F0FA;border-color:#243A5C}.kv{border-color:#243A5C}button.ghost{background:#14233A;color:#9CC7FF;border-color:#9CC7FF}small,.mute,.nav button{color:#93A6BD}.nav button.on{color:#9CC7FF}.pill{background:#1A2F52;color:#9CC7FF}.stat b{color:#9CC7FF}.ok{color:#7FE0A5}.eye{color:#93A6BD}.opt{background:#14233A;border-color:#243A5C;color:#E8F0FA}.opt.sel{background:#1A2F52;border-color:#9CC7FF;color:#9CC7FF}}
 </style>
 </head>
 <body>
@@ -69,7 +70,7 @@ function msg(text, bad) { const m = $("msg"); if (m) { m.className = bad ? "err"
 function loginView(message) {
   app.innerHTML = `<div class="top"><img class="logo" src="logo.png" alt="ZPHS Girls Shadnagar"><h1>ZPHS Girls Shadnagar</h1><p>Shadnagar, Telangana</p></div>
   <div class="box"><div><label for="sid">School ID</label><input id="sid" autocapitalize="characters" autocomplete="username"></div>
-  <div><label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password"></div>
+  <div><label for="pw">Password</label><div class="pwrap"><input id="pw" type="password" autocomplete="current-password"><button type="button" class="eye" data-eye="pw" aria-label="Show password">&#128065;</button></div></div>
   <button id="go">Login</button><p class="err" id="err">${esc(message || "")}</p></div>`;
   $("go").onclick = doLogin;
   $("pw").onkeydown = (e) => { if (e.key === "Enter") doLogin(); };
@@ -765,9 +766,9 @@ function bulkInit() {
 function pwCard() {
   const P = (k) => (ME && ME.role === "student" ? T(k) : SL.en[k]);
   return `<div class="card form"><b>${esc(P("cpw"))}</b>
-    <div><label>${esc(P("opw"))}</label><input id="pw0" type="password" autocomplete="current-password"></div>
-    <div><label>${esc(P("npw"))}</label><input id="pw1" type="password" autocomplete="new-password"></div>
-    <div><label>${esc(P("rpw"))}</label><input id="pw2" type="password" autocomplete="new-password"></div>
+    <div><label>${esc(P("opw"))}</label><div class="pwrap"><input id="pw0" type="password" autocomplete="current-password"><button type="button" class="eye" data-eye="pw0" aria-label="Show password">&#128065;</button></div></div>
+    <div><label>${esc(P("npw"))}</label><div class="pwrap"><input id="pw1" type="password" autocomplete="new-password"><button type="button" class="eye" data-eye="pw1" aria-label="Show password">&#128065;</button></div></div>
+    <div><label>${esc(P("rpw"))}</label><div class="pwrap"><input id="pw2" type="password" autocomplete="new-password"><button type="button" class="eye" data-eye="pw2" aria-label="Show password">&#128065;</button></div></div>
     <button id="pws">${esc(P("spw"))}</button><p id="pwm" class="err"></p></div>`;
 }
 function pwInit() {
@@ -794,6 +795,19 @@ function pwInit() {
     $("pws").disabled = false;
   };
 }
+
+/* ---------- Show / hide password ---------- */
+document.addEventListener("click", (e) => {
+  const b = e.target.closest && e.target.closest("[data-eye]");
+  if (!b) return;
+  const i = document.getElementById(b.dataset.eye);
+  if (!i) return;
+  const show = i.type === "password";
+  i.type = show ? "text" : "password";
+  b.innerHTML = show ? "&#128584;" : "&#128065;";
+  b.setAttribute("aria-label", show ? "Hide password" : "Show password");
+  i.focus();
+});
 
 if ("serviceWorker" in navigator) window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
 
